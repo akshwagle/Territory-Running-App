@@ -10,6 +10,7 @@ const { createActionService } = require('./actions');
 const { createGoogleService } = require('./google-service');
 const { createSessionService } = require('./sessions');
 const { createMailer, createMailJobs } = require('./mailer');
+const { createRegisterOtpService } = require('./register-otp');
 const { requireAuth, hasCredentials } = require('./middleware');
 const { issueGoogleState, STATE_TTL_SECONDS } = require('./google');
 const { readSessionToken, setSessionCookies, clearSessionCookies } = require('./cookies');
@@ -29,7 +30,8 @@ const VERIFY_REQUESTED_MESSAGE = 'If verification is needed, an email will arriv
 const RESET_REQUESTED_MESSAGE = 'If an account exists, a password reset email will arrive shortly.';
 /** Rate-limit budget names. Login and cookie login share one budget per account. */
 const LIMIT_LABELS = Object.freeze({
-  REGISTER: 'register', LOGIN: 'login', REFRESH: 'refresh', LOGOUT: 'logout', GOOGLE: 'google', GOOGLE_LINK: 'google-link',
+  REGISTER_OTP_REQUEST: 'register-otp-request', REGISTER_OTP_VERIFY: 'register-otp-verify',
+  LOGIN: 'login', REFRESH: 'refresh', LOGOUT: 'logout', GOOGLE: 'google', GOOGLE_LINK: 'google-link',
   SESSION_REVOKE: 'session-revoke', VERIFY_REQUEST: 'verify-request', VERIFY_CONFIRM: 'verify-confirm',
   PASSWORD_FORGOT: 'password-forgot', PASSWORD_RESET: 'password-reset', PASSWORD_CHANGE: 'password-change',
 });
@@ -48,6 +50,7 @@ function createAuthRouter({ prisma, config, logger, clock, mailer = createMailer
   const actions = createActionService({ prisma, config, mailer });
   const google = createGoogleService({ prisma, config, verifyGoogle, clock });
   const sessions = createSessionService(prisma);
+  const registerOtp = createRegisterOtpService({ prisma, config, mailer });
   const auth = requireAuth({ prisma, config, clock });
   const optionalAuth = (req, res, next) => (hasCredentials(req) ? auth(req, res, next) : next());
   const trustedOrigin = requireTrustedOrigin(config);
@@ -135,8 +138,21 @@ function createAuthRouter({ prisma, config, logger, clock, mailer = createMailer
   const refreshLimit = limit(LIMIT_LABELS.REFRESH, config.authRateLimitMax);
   const logoutLimit = limit(LIMIT_LABELS.LOGOUT, config.authRateLimitMax);
 
+  // --- Registration (OTP-gated, two steps) ---------------------------------
+  // Step 1: client sends email → server emails a 6-digit code.
+  router.post('/register/request-otp', body(schemas.registerOtpRequestBody),
+    limit(LIMIT_LABELS.REGISTER_OTP_REQUEST, config.authRateLimitMax),
+    asyncHandler(async (req, res) => {
+      const result = await registerOtp.requestOtp(req.input, actorFrom(req));
+      if (result?.failure) return sendFailure(req, res, result.failure);
+      return res.status(HTTP_STATUS.ACCEPTED).json(result);
+    }));
+  // Step 2: client sends email + otp + password + displayName → server creates account and issues session.
+  router.post('/register/verify-otp', body(schemas.registerOtpVerifyBody),
+    limit(LIMIT_LABELS.REGISTER_OTP_VERIFY, config.authRateLimitMax),
+    handle(registerOtp.verifyOtp, HTTP_STATUS.CREATED));
+
   // --- Bearer (JWT) path ---------------------------------------------------
-  router.post('/register', body(schemas.registerBody), limit(LIMIT_LABELS.REGISTER, config.authRateLimitMax), handle(service.register, HTTP_STATUS.CREATED));
   router.post('/login', body(schemas.loginBody), loginLimit, handle(service.login));
   router.post('/refresh', body(schemas.refreshBody), refreshLimit, handle(({ refreshToken }, actor) => service.refresh(refreshToken, actor)));
   router.post('/logout', body(schemas.refreshBody), logoutLimit, asyncHandler(async (req, res) => {
