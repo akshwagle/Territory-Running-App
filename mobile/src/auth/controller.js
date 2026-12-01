@@ -94,11 +94,21 @@ export function createAuthController({ origin, storage, pending, google, fetchIm
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     start, loadMe,
     login: body => signIn('login', body),
-    async signup(body) {
-      await signIn('register', body);
-      if (!vault.snapshot().session) return;
-      try { await api.request('/api/auth/verify-email/request', { method: 'POST', body: {} }); }
-      catch { set({ message: 'Account created. The verification email could not be requested. Use Resend when connected.' }); }
+    // Step 1: send OTP to email. Returns server message on success.
+    async requestSignupOtp(body) {
+      return api.request('/api/auth/register/request-otp', { auth: false, method: 'POST', body });
+    },
+    // Step 2: verify OTP and create the account, then sign in automatically.
+    async verifySignupOtp(body) {
+      const op = ++operation;
+      const session = await api.request('/api/auth/register/verify-otp', { auth: false, method: 'POST', body });
+      if (op !== operation) throw new ApiError('SESSION_CHANGED', 'Your sign-in changed. Please try again.');
+      await vault.set(session);
+      set({ status: 'restoring', user: session.user, message: '' });
+      try { await loadMe(); }
+      catch (error) {
+        if (!['offline', 'unavailable'].includes(state.status)) throw error;
+      }
     },
     async googleSignIn() {
       set({ authOutcome: { kind: 'progress', message: 'Opening the Google account picker…' } });

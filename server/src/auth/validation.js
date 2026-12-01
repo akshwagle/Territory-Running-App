@@ -56,6 +56,8 @@ const password = z.string().refine(acceptablePassword);
 const anyPassword = z.string().min(1).refine((value) => [...value].length <= MAX_PASSWORD_LENGTH);
 const refreshToken = z.string().refine(isRefreshToken);
 const registerBody = z.strictObject({ email, password, displayName });
+const registerOtpRequestBody = z.strictObject({ email });
+const registerOtpVerifyBody = z.strictObject({ email, otp: z.string().length(6).regex(/^\d{6}$/), password, displayName });
 const loginBody = z.strictObject({ email, password: anyPassword });
 const refreshBody = z.strictObject({ refreshToken });
 const actionBody = z.strictObject({ token: refreshToken });
@@ -66,5 +68,6 @@ const googleBody = z.strictObject({ idToken: z.string().min(ID_TOKEN_MIN_LENGTH)
 const emptyBody = z.strictObject({});
 const sessionParams = z.strictObject({ id: z.uuid() });
 
-module.exports = { normalizeEmail, normalizeDisplayName, isRefreshToken, registerBody, loginBody, refreshBody,
-  actionBody, resetBody, forgotBody, changeBody, googleBody, emptyBody, sessionParams, ID_TOKEN_MAX_LENGTH };
+module.exports = { normalizeEmail, normalizeDisplayName, isRefreshToken, registerBody, registerOtpRequestBody,
+  registerOtpVerifyBody, loginBody, refreshBody, actionBody, resetBody, forgotBody, changeBody, googleBody,
+  emptyBody, sessionParams, ID_TOKEN_MAX_LENGTH };
