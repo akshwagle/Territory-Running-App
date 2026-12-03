@@ -93,17 +93,20 @@ https intent filters, and point the email links at `WEB_BASE_URL`. This is an ow
    contact, links to your privacy policy and terms (HTTPS URLs on your site). Scopes: `openid`,
    `email`, `profile` only. Add yourself as test user while in Testing; click *Publish app* to let
    everyone sign in (needs the privacy policy URL; basic scopes need no verification review).
-3. *Credentials > Create credentials > OAuth client ID*: type **Web application**. Authorised
-   JavaScript origins: your website origin. No redirect URI is needed for the native ID-token flow;
-   if you add web sign-in, register `https://YOUR_WEBSITE_ORIGIN/` as a redirect URI.
+3. *Credentials > Create credentials > OAuth client ID*: type **Web application**. Add the website
+   origin to authorised JavaScript origins. For website sign-in, register the exact redirect URI,
+   including the trailing slash, such as `https://YOUR_WEBSITE_ORIGIN/`. For local website testing,
+   register the URL you open, such as `http://localhost:5173/`.
 4. Create a second client of type **Android** with package `com.territoryrunning.app` and the SHA-1
    of your **release** keystore (section 6; get it with `keytool -list -v -keystore YOUR.jks`). Add
    the debug SHA-1 as a separate Android client if you still test debug builds.
-5. Set the Web client ID in `GOOGLE_WEB_CLIENT_ID` (server) and `VITE_GOOGLE_WEB_CLIENT_ID` (mobile build).
+5. Set the same Web client ID in `GOOGLE_WEB_CLIENT_ID` (server), `VITE_GOOGLE_WEB_CLIENT_ID`
+   (mobile build), and `VITE_GOOGLE_CLIENT_ID` (website build).
 
 ## 5. Pointing the clients at production
-- Website (`web/`): build with `VITE_API_URL=https://YOUR_API_ORIGIN npm run build`; deploy `web/dist`
-  to static hosting (HTTPS). Add that origin to `CORS_ORIGINS` and `WEB_BASE_URL`.
+- Website (`web/`). Build with `VITE_API_URL=https://YOUR_API_ORIGIN` and `VITE_GOOGLE_CLIENT_ID`
+  set, then deploy `web/dist` to HTTPS static hosting. Add the website origin to `CORS_ORIGINS` and
+  set it in `WEB_BASE_URL` on the API.
 - Mobile: put these in `mobile/.env.production.local` (gitignored) or the shell:
   `VITE_API_URL=https://YOUR_API_ORIGIN`, `VITE_GOOGLE_WEB_CLIENT_ID=...`,
   `VITE_DOWNLOAD_URL=https://YOUR_WEBSITE_ORIGIN/#download`.
@@ -133,10 +136,14 @@ cd android && ./gradlew assembleRelease          # produces an unsigned APK
 BT=$ANDROID_HOME/build-tools/35.0.0
 $BT/zipalign -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app-aligned.apk
 $BT/apksigner sign --ks ~/territory-release.jks --out /tmp/territory-0.0.0.apk /tmp/app-aligned.apk
-$BT/apksigner verify --verbose /tmp/territory-0.0.0.apk
+$BT/apksigner verify --verbose --print-certs /tmp/territory-0.0.0.apk
+$BT/aapt dump badging /tmp/territory-0.0.0.apk
 cd ../../server && npm run release:register -- --file /tmp/territory-0.0.0.apk --version-name X --version-code N
 ```
 Never commit the APK or keystore. Use the same keystore for every release.
+Before registering the APK, confirm that `aapt` shows the intended version and no
+`application-debuggable` entry, and that the signer SHA-1 matches the release Android OAuth client.
+Install the APK and test Google sign-in on a network outside your development Wi-Fi.
 
 ## 7. Push notifications (FCM)
 Built and **off by default**. Without the steps below the API logs one line at startup

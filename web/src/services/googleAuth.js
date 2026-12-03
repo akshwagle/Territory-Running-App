@@ -45,6 +45,7 @@ export const GOOGLE_ERROR_CODES = Object.freeze({
   STATE_EXPIRED: 'GOOGLE_STATE_EXPIRED',
   STORAGE_UNAVAILABLE: 'GOOGLE_STORAGE_UNAVAILABLE',
   CANCELLED: 'GOOGLE_CANCELLED',
+  AUTHORIZATION_FAILED: 'GOOGLE_AUTHORIZATION_FAILED',
 });
 
 const MESSAGES = Object.freeze({
@@ -54,6 +55,7 @@ const MESSAGES = Object.freeze({
   GOOGLE_STATE_EXPIRED: 'Google sign-in took too long. Please try again.',
   GOOGLE_STORAGE_UNAVAILABLE: 'Your browser blocked the storage Google sign-in needs. Allow site data and try again.',
   GOOGLE_CANCELLED: 'Google sign-in was cancelled.',
+  GOOGLE_AUTHORIZATION_FAILED: 'Google could not authorize sign-in. Try again or use email and password.',
 });
 
 /**

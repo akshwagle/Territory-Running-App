@@ -273,8 +273,9 @@ function LandingPage({ theme, toggleTheme, onNavigate, isAuthenticated }) {
   </div>;
 }
 
-export default function App() {
+export default function App({ initialAuthError = '' }) {
   const auth = useAuth();
+  const [authRedirectError, setAuthRedirectError] = useState(initialAuthError);
   const [view, setView] = useState(() => {
     if (typeof window === 'undefined') return 'landing';
     const hash = window.location.hash;
@@ -283,6 +284,10 @@ export default function App() {
     return 'landing';
   });
   const { theme, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    if (view !== 'auth') setAuthRedirectError('');
+  }, [view]);
 
   useEffect(() => {
     const handleHash = () => {
@@ -321,6 +326,7 @@ export default function App() {
               onNavigateLanding={() => handleNavigate('landing')}
               onSuccess={() => handleNavigate('dashboard')}
               auth={auth}
+              initialError={authRedirectError}
             />
           </Suspense>
         ) : view === 'dashboard' ? (

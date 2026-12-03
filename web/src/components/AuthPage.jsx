@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import ThemeToggle from './ThemeToggle.jsx';
-import { normalizeEmail, validatePhone, validateDisplayName, validatePassword } from '../services/authService.js';
+import { normalizeEmail, REGISTRATION_CODE_PATTERN, validatePhone, validateDisplayName, validatePassword } from '../services/authService.js';
 
 export default function AuthPage({
   theme,
@@ -9,6 +9,7 @@ export default function AuthPage({
   onSuccess,
   auth,
   initialMode = 'login',
+  initialError = '',
 }) {
   const [mode, setMode] = useState(initialMode); // 'login' | 'register'
   const [email, setEmail] = useState('');
@@ -16,8 +17,25 @@ export default function AuthPage({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
-  const [localError, setLocalError] = useState('');
+  const [codeEmail, setCodeEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [localError, setLocalError] = useState(initialError);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const awaitingCode = Boolean(codeEmail && codeEmail === normalizeEmail(email));
+
+  const sendRegistrationCode = async (address) => {
+    setLocalError('');
+    setIsSubmitting(true);
+    try {
+      await auth.requestRegistrationCode(address);
+      setOtp('');
+      setCodeEmail(address);
+    } catch (err) {
+      setLocalError(err.message || 'Verification code could not be sent.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -31,7 +49,7 @@ export default function AuthPage({
 
     if (mode === 'register') {
       if (!validateDisplayName(displayName)) {
-        setLocalError('Full name must be between 2 and 60 characters.');
+        setLocalError('Full name must be between 3 and 24 characters.');
         return;
       }
       if (!validatePhone(phone)) {
@@ -39,11 +57,19 @@ export default function AuthPage({
         return;
       }
       if (!validatePassword(password)) {
-        setLocalError('Password must be at least 8 characters long.');
+        setLocalError('Password must be between 10 and 128 characters.');
         return;
       }
       if (password !== confirmPassword) {
         setLocalError('Passwords do not match. Please re-enter.');
+        return;
+      }
+      if (!awaitingCode) {
+        await sendRegistrationCode(normEmail);
+        return;
+      }
+      if (!REGISTRATION_CODE_PATTERN.test(otp)) {
+        setLocalError('Enter the six-digit verification code.');
         return;
       }
 
@@ -51,6 +77,7 @@ export default function AuthPage({
       try {
         await auth.register({
           email: normEmail,
+          otp,
           password,
           displayName,
           phone,
@@ -84,19 +111,7 @@ export default function AuthPage({
     setLocalError('');
     setIsSubmitting(true);
     try {
-      // If the browser has Google OneTap / Google Identity Services initialized
-      if (window.google?.accounts?.id) {
-        window.google.accounts.id.prompt((notification) => {
-          if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-            setLocalError('Google prompt closed. Please sign in with email/password.');
-          }
-        });
-        return;
-      }
-
-      // One-click Google sign-in/registration
-      await auth.googleLogin('google_preview_token', phone);
-      onSuccess?.();
+      await auth.googleLogin();
     } catch (err) {
       setLocalError(err.message || 'Google authentication could not be completed.');
     } finally {
@@ -151,6 +166,7 @@ export default function AuthPage({
               type="button"
               role="tab"
               aria-selected={mode === 'login'}
+              disabled={isSubmitting}
               className={`auth-mode-tab ${mode === 'login' ? 'is-active' : ''}`}
               onClick={() => {
                 setMode('login');
@@ -163,6 +179,7 @@ export default function AuthPage({
               type="button"
               role="tab"
               aria-selected={mode === 'register'}
+              disabled={isSubmitting}
               className={`auth-mode-tab ${mode === 'register' ? 'is-active' : ''}`}
               onClick={() => {
                 setMode('register');
@@ -201,6 +218,7 @@ export default function AuthPage({
               type="button"
               className="btn-google-auth"
               onClick={handleGoogleAuth}
+              disabled={isSubmitting}
               title="Authenticate securely with Google"
             >
               <svg viewBox="0 0 24 24" width="18" height="18" className="google-icon">
@@ -292,7 +310,7 @@ export default function AuthPage({
                       id="auth-password"
                       type="password"
                       className="form-input"
-                      placeholder="At least 8 chars"
+                      placeholder="10–128 characters"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       autoComplete="new-password"
@@ -318,6 +336,17 @@ export default function AuthPage({
                     />
                   </div>
                 </div>
+                {awaitingCode && (
+                  <div className="form-group">
+                    <label htmlFor="registration-code" className="form-label">Verification code</label>
+                    <input id="registration-code" className="form-input font-mono" type="text" inputMode="numeric"
+                      autoComplete="one-time-code" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value)}
+                      disabled={isSubmitting} aria-describedby="registration-code-help" />
+                    <p id="registration-code-help" role="status">Check your email for a six-digit code.</p>
+                    <button type="button" className="btn-link-switch" disabled={isSubmitting}
+                      onClick={() => sendRegistrationCode(codeEmail)}>Send a new code</button>
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -367,7 +396,7 @@ export default function AuthPage({
               ) : mode === 'login' ? (
                 'SIGN IN TO COMMAND →'
               ) : (
-                'COMPLETE ENLISTMENT →'
+                awaitingCode ? 'COMPLETE ENLISTMENT →' : 'SEND VERIFICATION CODE →'
               )}
             </button>
           </form>

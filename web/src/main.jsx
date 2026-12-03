@@ -14,12 +14,18 @@ const GOOGLE_RESPONSE_FRAGMENT = /[#&](?:id_token|error)=/;
 purgeLegacySession();
 document.documentElement.setAttribute('data-theme', getStoredTheme());
 
-const render = () => createRoot(document.getElementById('root')).render(<App />);
+const render = (initialAuthError) => createRoot(document.getElementById('root')).render(<App initialAuthError={initialAuthError} />);
 const { hash, pathname, search } = window.location;
 if (GOOGLE_RESPONSE_FRAGMENT.test(hash)) {
   // Take the ID token out of the address bar at once, then verify state and sign in before the first render.
   window.history.replaceState(null, '', `${pathname}${search}`);
-  import('./services/authService.js').then((auth) => auth.completeGoogleRedirect(hash)).finally(render);
+  import('./services/authService.js').then(async (auth) => {
+    await auth.completeGoogleRedirect(hash);
+    render(auth.takeRedirectError()?.message);
+  }).catch(() => {
+    window.history.replaceState(null, '', `${pathname}${search}#auth`);
+    render('Google sign-in could not be completed. Please try again.');
+  });
 } else {
   render();
 }

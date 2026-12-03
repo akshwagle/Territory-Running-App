@@ -18,6 +18,16 @@ test('shows loading in every download placement without an APK link', () => {
   expect(apkLinks()).toHaveLength(0);
 });
 
+test('shows the Google callback error on the sign-in screen', async () => {
+  window.history.replaceState(null, '', '/#auth');
+  try {
+    render(<App initialAuthError="Google sign-in took too long. Please try again." />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Google sign-in took too long. Please try again.');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
 test('shows an error and Retry recovers every download placement', async () => {
   const fetcher = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ok: true, status: 200, json: async () => release });
   vi.stubGlobal('fetch', fetcher);
