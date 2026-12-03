@@ -15,6 +15,7 @@ describe('AuthPage Component & Privacy Gaze Controls', () => {
     mockAuth = {
       login: vi.fn().mockResolvedValue({ user: { id: 'u1', email: 'test@gmail.com', displayName: 'Test Runner' } }),
       register: vi.fn().mockResolvedValue({ user: { id: 'u2', email: 'new@gmail.com', displayName: 'New Runner' } }),
+      requestRegistrationCode: vi.fn().mockResolvedValue({ message: 'Check your email.' }),
       googleLogin: vi.fn().mockResolvedValue({ user: { id: 'u3', email: 'g@gmail.com', displayName: 'Google Runner' } }),
       isAuthenticated: false,
       user: null,
@@ -151,7 +152,7 @@ describe('AuthPage Component & Privacy Gaze Controls', () => {
 
     await user.click(screen.getByRole('button', { name: /CREATE MY ACCOUNT →/i }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/Full name must be between 2 and 60 characters/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Full name must be between 3 and 24 characters/i);
     expect(mockAuth.register).not.toHaveBeenCalled();
   });
 
@@ -184,7 +185,7 @@ describe('AuthPage Component & Privacy Gaze Controls', () => {
 
   it('submits registration and login cleanly and supports Google OAuth errors + switch shortcut', async () => {
     const user = userEvent.setup();
-    mockAuth.register.mockRejectedValueOnce(
+    mockAuth.requestRegistrationCode.mockRejectedValueOnce(
       new Error('An account with this email address already exists. Please log in.')
     );
 
@@ -218,6 +219,30 @@ describe('AuthPage Component & Privacy Gaze Controls', () => {
       });
       expect(mockOnSuccess).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('creates the account only after the email code is submitted', async () => {
+    const user = userEvent.setup();
+    render(<AuthPage theme="dark" auth={mockAuth} onSuccess={mockOnSuccess} initialMode="register" />);
+
+    await user.type(screen.getByLabelText(/Full Name/i), 'Trail Runner');
+    await user.type(screen.getByLabelText(/Phone Number/i), '+91 98765 43210');
+    await user.type(screen.getByLabelText(/Email Address/i), 'runner@example.com');
+    await user.type(screen.getByLabelText(/^Password \*/i), 'SecretPass123');
+    await user.type(screen.getByLabelText(/Confirm Password/i), 'SecretPass123');
+    await user.click(screen.getByRole('button', { name: /CREATE MY ACCOUNT/i }));
+
+    expect(mockAuth.requestRegistrationCode).toHaveBeenCalledExactlyOnceWith('runner@example.com');
+    expect(mockAuth.register).not.toHaveBeenCalled();
+    expect(mockOnSuccess).not.toHaveBeenCalled();
+
+    await user.type(await screen.findByLabelText('Verification code'), '001234');
+    await user.click(screen.getByRole('button', { name: /VERIFY AND CREATE ACCOUNT/i }));
+    expect(mockAuth.register).toHaveBeenCalledExactlyOnceWith({
+      email: 'runner@example.com', displayName: 'Trail Runner', phone: '+91 98765 43210',
+      password: 'SecretPass123', otp: '001234',
+    });
+    expect(mockOnSuccess).toHaveBeenCalledOnce();
   });
 
   it('invokes Google sign-in and surfaces missing client ID configuration error cleanly', async () => {
@@ -259,7 +284,8 @@ describe('AuthPage Component & Privacy Gaze Controls', () => {
 
     const googleSignUpBtn = screen.getByRole('button', { name: /Sign up with Google/i });
     await user.click(googleSignUpBtn);
-    expect(mockAuth.googleLogin).toHaveBeenCalledTimes(1);
+    expect(mockAuth.googleLogin).toHaveBeenCalledExactlyOnceWith();
+    expect(mockOnSuccess).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('tab', { name: /SIGN IN/i }));
     await user.type(screen.getByLabelText(/Email Address/i), 'runner@gmail.com');

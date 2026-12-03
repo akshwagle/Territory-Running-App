@@ -19,7 +19,8 @@ const FALLBACK_ERRORS = Object.freeze({
  * The session store is the single source of truth, so a 401 anywhere in the app
  * (which clears the store) signs the UI out immediately.
  * @returns {{user:object|null, profile:object|null, session:object|null, status:string, isAuthenticated:boolean,
- *   isLoading:boolean, error:string|null, login:Function, register:Function, googleLogin:Function, logout:Function}}
+ *   isLoading:boolean, error:string|null, login:Function, requestRegistrationCode:Function,
+ *   register:Function, googleLogin:Function, logout:Function}}
  *   `session` never contains tokens. Actions re-throw their ApiError after recording `error`, so forms can show it too.
  */
 export function useAuth() {
@@ -66,11 +67,12 @@ export function useAuth() {
 
   const login = useCallback((credentials) =>
     run(async () => (await loadAuthService()).loginUser(credentials), FALLBACK_ERRORS.LOGIN, loadProfile), [run, loadProfile]);
+  const requestRegistrationCode = useCallback((email) =>
+    run(async () => (await loadAuthService()).requestRegistrationCode(email), 'Verification code could not be sent.'), [run]);
   const register = useCallback((details) =>
-    run(async () => (await loadAuthService()).registerUser(details), FALLBACK_ERRORS.REGISTER), [run]);
-  const googleLogin = useCallback((idToken, phone = '', state) =>
-    run(async () => (await loadAuthService()).googleLoginUser(idToken, phone, state), FALLBACK_ERRORS.GOOGLE, loadProfile),
-  [run, loadProfile]);
+    run(async () => (await loadAuthService()).registerUser(details), FALLBACK_ERRORS.REGISTER, loadProfile), [run, loadProfile]);
+  const googleLogin = useCallback(() =>
+    run(async () => (await loadAuthService()).startGoogleSignIn(), FALLBACK_ERRORS.GOOGLE), [run]);
 
   const logout = useCallback(async () => {
     setIsLoading(true);
@@ -97,6 +99,7 @@ export function useAuth() {
     isLoading,
     error,
     login,
+    requestRegistrationCode,
     register,
     googleLogin,
     logout,

@@ -21,7 +21,8 @@ export const AUTH_SESSION_KEY = LEGACY_SESSION_KEY;
 
 /** API endpoints used by this module. */
 export const AUTH_PATHS = Object.freeze({
-  REGISTER: '/api/auth/register',
+  REQUEST_REGISTRATION_CODE: '/api/auth/register/request-otp',
+  REGISTER: '/api/auth/register/verify-otp',
   LOGIN: '/api/auth/login',
   LOGOUT: '/api/auth/logout',
   GOOGLE: '/api/auth/google',
@@ -41,10 +42,12 @@ export const AUTH_PATHS = Object.freeze({
 export const ACTION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Display-name length the API accepts. */
-export const DISPLAY_NAME_LIMITS = Object.freeze({ MIN: 2, MAX: 60 });
+export const DISPLAY_NAME_LIMITS = Object.freeze({ MIN: 3, MAX: 24 });
 
 /** Shortest password the form accepts before asking the API (the API applies its own, stricter policy). */
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 10;
+export const MAX_PASSWORD_LENGTH = 128;
+export const REGISTRATION_CODE_PATTERN = /^\d{6}$/;
 
 /** Optional leading "+", then 10 to 15 digits, after spaces, dashes and brackets are removed. */
 export const PHONE_PATTERN = /^\+?[0-9]{10,15}$/;
@@ -55,11 +58,6 @@ export const LOGOUT_TIMEOUT_MS = 5000;
 
 /** Error code for input rejected before any request is made. */
 export const INVALID_INPUT = 'INVALID_INPUT';
-
-/** Server codes and statuses that mean "an account with this email already exists" on register. */
-const DUPLICATE_ACCOUNT_CODES = new Set(['AUTH_FAILED', 'CONFLICT']);
-const DUPLICATE_ACCOUNT_STATUSES = new Set([401, 409]);
-const DUPLICATE_ACCOUNT_MESSAGE = 'An account with this email address already exists. Please log in.';
 
 /** Fragment set after a Google redirect so App opens the right view. */
 const VIEW_HASH = Object.freeze({ DASHBOARD: '#dashboard', AUTH: '#auth' });
@@ -91,21 +89,21 @@ export function validatePhone(phone) {
 /**
  * Checks a display name's trimmed length.
  * @param {unknown} name Raw input.
- * @returns {boolean} True for 2 to 60 characters after trimming; whitespace-only names fail.
+ * @returns {boolean} True for 3 to 24 characters after trimming.
  */
 export function validateDisplayName(name) {
   if (!name || typeof name !== 'string') return false;
-  const length = name.trim().length;
+  const length = [...name.trim()].length;
   return length >= DISPLAY_NAME_LIMITS.MIN && length <= DISPLAY_NAME_LIMITS.MAX;
 }
 
 /**
- * Checks the minimum password length (the API may still refuse a weak password).
+ * Checks the password length (the API may still refuse a weak password).
  * @param {unknown} password Raw input.
- * @returns {boolean} True for strings of at least MIN_PASSWORD_LENGTH characters.
+ * @returns {boolean} True for strings of 10 to 128 characters.
  */
 export function validatePassword(password) {
-  return typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH;
+  return typeof password === 'string' && [...password].length >= MIN_PASSWORD_LENGTH && [...password].length <= MAX_PASSWORD_LENGTH;
 }
 
 /**
@@ -153,28 +151,31 @@ export function authenticatedFetch(path, options = {}) {
 }
 
 /**
- * Creates a password account and signs in.
- * @param {{email:string, password:string, displayName:string, phone?:string}} details `phone` stays in
- *   this tab's memory only; the API does not receive it.
- * @returns {Promise<object>} The new session. Rejects with INVALID_INPUT before any request, with a
- *   friendly duplicate-account message for 401/409, or with the API's ApiError (e.g. 429 + retryAfter).
+ * Requests an email verification code before creating a password account.
+ * @param {string} email Registration address.
+ * @returns {Promise<{message:string}>} Acknowledgment from the API.
  */
-export async function registerUser({ email, password, displayName, phone = '' }) {
+export function requestRegistrationCode(email) {
   const normEmail = normalizeEmail(email);
   if (!normEmail) throw invalidInput('Please enter a valid email address.');
-  if (!validateDisplayName(displayName)) throw invalidInput('Full name must be between 2 and 60 characters.');
+  return request(AUTH_PATHS.REQUEST_REGISTRATION_CODE, { method: 'POST', auth: AUTH.NONE, body: { email: normEmail } });
+}
+
+/**
+ * Verifies an emailed code, creates a password account and signs in.
+ * @param {{email:string, otp:string, password:string, displayName:string, phone?:string}} details `phone` stays in
+ *   this tab's memory only; the API does not receive it.
+ * @returns {Promise<object>} The new session. Rejects with INVALID_INPUT or the API's ApiError.
+ */
+export async function registerUser({ email, otp, password, displayName, phone = '' }) {
+  const normEmail = normalizeEmail(email);
+  if (!normEmail) throw invalidInput('Please enter a valid email address.');
+  if (!validateDisplayName(displayName)) throw invalidInput('Full name must be between 3 and 24 characters.');
   if (phone && !validatePhone(phone)) throw invalidInput('Please enter a valid phone number (e.g. +91 98765 43210).');
-  if (!validatePassword(password)) throw invalidInput('Password must be at least 8 characters long.');
-  let data;
-  try {
-    data = await request(AUTH_PATHS.REGISTER, { method: 'POST', auth: AUTH.NONE,
-      body: { email: normEmail, password, displayName: displayName.trim() } });
-  } catch (error) {
-    if (DUPLICATE_ACCOUNT_CODES.has(error.code) || DUPLICATE_ACCOUNT_STATUSES.has(error.status)) {
-      throw new ApiError({ ...error, message: DUPLICATE_ACCOUNT_MESSAGE });
-    }
-    throw error;
-  }
+  if (!validatePassword(password)) throw invalidInput('Password must be between 10 and 128 characters.');
+  if (typeof otp !== 'string' || !REGISTRATION_CODE_PATTERN.test(otp)) throw invalidInput('Enter the six-digit verification code.');
+  const data = await request(AUTH_PATHS.REGISTER, { method: 'POST', auth: AUTH.NONE,
+    body: { email: normEmail, otp, password, displayName: displayName.trim() } });
   const session = { ...data, phone: phone.trim() };
   setSession(session);
   return session;
@@ -223,27 +224,6 @@ export async function completeGoogleSignIn({ idToken, state }, options) {
   return session;
 }
 
-/**
- * Google sign-in entry point used by useAuth (signature kept for the existing UI).
- * @param {string} idToken ID token from Google; only used together with `returnedState`.
- * @param {string} [phone=''] Kept in memory with the session, never sent to the API.
- * @param {string} [returnedState] State from Google's redirect. When absent the redirect flow starts
- *   instead, because an ID token that did not come back through the state check is not accepted.
- * @returns {Promise<object>} The session. When the redirect starts, the promise never settles because
- *   the page is navigating away. Rejects with GOOGLE_NOT_CONFIGURED when no client ID is set.
- */
-export async function googleLoginUser(idToken, phone = '', returnedState) {
-  if (returnedState === undefined) {
-    await startGoogleSignIn();
-    return new Promise(() => {});
-  }
-  const session = await completeGoogleSignIn({ idToken, state: returnedState });
-  if (!phone) return session;
-  const withPhone = { ...session, phone: phone.trim() };
-  setSession(withPhone);
-  return withPhone;
-}
-
 let redirectError = null;
 
 /**
@@ -262,7 +242,7 @@ export function completeGoogleRedirect(hash = window.location.hash) {
     try {
       if (result.error) {
         try { window.sessionStorage.removeItem(PENDING_SIGN_IN_KEY); } catch { /* storage blocked: nothing stored */ }
-        throw googleError(GOOGLE_ERROR_CODES.CANCELLED);
+        throw googleError(result.error === 'access_denied' ? GOOGLE_ERROR_CODES.CANCELLED : GOOGLE_ERROR_CODES.AUTHORIZATION_FAILED);
       }
       await completeGoogleSignIn(result);
       window.history.replaceState(null, '', VIEW_HASH.DASHBOARD);

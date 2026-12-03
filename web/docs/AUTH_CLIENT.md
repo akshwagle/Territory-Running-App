@@ -64,9 +64,10 @@ email + password), so those flows would keep the in-memory model until the API a
 
 | Step | Client | API |
 | --- | --- | --- |
-| Register | `registerUser` checks email, name (2–60), optional phone, password (≥ 8) **before** any request | `POST /api/auth/register` → `201 { accessToken, refreshToken, expiresIn, user }` |
+| Request an email code | `requestRegistrationCode` normalizes the email | `POST /api/auth/register/request-otp` → `202 { message }` |
+| Register | `registerUser` submits the six-digit email code with the name and password | `POST /api/auth/register/verify-otp` → `201 { accessToken, refreshToken, expiresIn, user }` |
 | Login | `loginUser` normalizes the email | `POST /api/auth/login` → `200` same shape |
-| Duplicate email on register | 401/409 (`AUTH_FAILED`/`CONFLICT`) is shown as "An account with this email address already exists. Please log in." | The API uses one generic `AUTH_FAILED` so it does not reveal accounts |
+| Duplicate email on register | The form displays the server's message and offers sign-in | `409 REGISTRATION_CONFLICT` |
 | Rate limited | `ApiError` `429 RATE_LIMITED` with `retryAfter` | 10 attempts per account, 50 per IP per 15 minutes |
 | Logout | `logoutUser` revokes the family (5 s limit), then clears memory even if offline | `POST /api/auth/logout { refreshToken }` → `204` |
 
@@ -113,8 +114,8 @@ Details (`src/services/googleAuth.js`):
 - The API field is named `state` but carries the server **nonce**; the client state never leaves the
   browser except in the round trip through Google.
 - Without `VITE_GOOGLE_CLIENT_ID` the button fails with `GOOGLE_NOT_CONFIGURED` and no request is made.
-- `googleLoginUser(idToken, phone, state)` keeps the signature the current UI calls. When no returned
-  state is given it **starts** the redirect rather than accepting a bare ID token.
+- The Google button calls `startGoogleSignIn()`. The callback displays any sign-in error on the
+  authentication page and opens the dashboard after the API returns a session.
 
 Setup: create a *Web application* OAuth client, add the site URL (exact origin + path, e.g.
 `https://territory-run.vercel.app/`) as an authorised redirect URI, enable the implicit ID-token flow
@@ -125,6 +126,3 @@ for that client, and set the same client ID as `VITE_GOOGLE_CLIENT_ID` (web) and
 
 - The API still accepts a Google sign-in **without** `state` (the Android app does not send it yet).
   The website always sends it; making it mandatory is a server change.
-- `useAuth().error` holds the last failure message, but the current auth page shows its own local
-  error text; a failed Google redirect lands on `#auth` and the message is available from
-  `takeRedirectError()` for the UI to display (UI change, out of scope here).
