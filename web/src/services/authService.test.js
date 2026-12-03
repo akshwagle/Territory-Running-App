@@ -7,9 +7,11 @@ import {
   getStoredSession,
   saveSession,
   clearStoredSession,
+  requestRegistrationCode,
   registerUser,
   loginUser,
-  googleLoginUser,
+  completeGoogleSignIn,
+  startGoogleSignIn,
   logoutUser,
   authenticatedFetch,
   fetchCurrentUser,
@@ -68,7 +70,8 @@ describe('authService', () => {
     });
 
     it('validates minimum password length', () => {
-      expect(validatePassword('12345678')).toBe(true);
+      expect(validatePassword('validpass123')).toBe(true);
+      expect(validatePassword('12345678')).toBe(false);
       expect(validatePassword('short')).toBe(false);
       expect(validatePassword('')).toBe(false);
     });
@@ -112,14 +115,20 @@ describe('authService', () => {
         user: { id: 'u1', email: 'runner@gmail.com', displayName: 'Runner One' },
       };
 
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, status: 202, json: async () => ({ message: 'Code sent.' }) }).mockResolvedValueOnce({
         ok: true,
         status: 201,
         json: async () => mockResponse,
-      }));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(requestRegistrationCode('Runner@gmail.com')).resolves.toEqual({ message: 'Code sent.' });
+      expect(getStoredSession()).toBeNull();
+      expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe('/api/auth/register/request-otp');
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: 'runner@gmail.com' });
 
       const session = await registerUser({
         email: 'Runner@gmail.com',
+        otp: '001234',
         password: 'ValidPassword123',
         displayName: 'Runner One',
         phone: '+919876543210',
@@ -128,21 +137,26 @@ describe('authService', () => {
       expect(session.user.email).toBe('runner@gmail.com');
       expect(session.phone).toBe('+919876543210');
       expect(getStoredSession()?.user?.id).toBe('u1');
+      expect(new URL(fetchMock.mock.calls[1][0]).pathname).toBe('/api/auth/register/verify-otp');
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ email: 'runner@gmail.com', otp: '001234',
+        password: 'ValidPassword123', displayName: 'Runner One' });
     });
 
-    it('rejects registration with friendly error when email already exists', async () => {
+    it('preserves the incorrect-code error and leaves the user signed out', async () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
         ok: false,
         status: 401,
-        json: async () => ({ error: { code: 'AUTH_FAILED', message: 'Cannot register or sign in with these details.' } }),
+        json: async () => ({ error: { code: 'OTP_INVALID', message: 'The code is incorrect.' } }),
       }));
 
       await expect(registerUser({
         email: 'existing@gmail.com',
+        otp: '001234',
         password: 'ValidPassword123',
         displayName: 'Existing User',
         phone: '+919876543210',
-      })).rejects.toThrow(/An account with this email address already exists/i);
+      })).rejects.toMatchObject({ code: 'OTP_INVALID', message: 'The code is incorrect.' });
+      expect(getStoredSession()).toBeNull();
     });
 
     it('authenticates user on login and saves session', async () => {
@@ -177,7 +191,7 @@ describe('authService', () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => mockResponse });
       vi.stubGlobal('fetch', fetchMock);
 
-      const session = await googleLoginUser('mock-id-token', '+919876543210', 'client-state');
+      const session = await completeGoogleSignIn({ idToken: 'mock-id-token', state: 'client-state' });
       expect(session.user.email).toBe('google.runner@gmail.com');
       expect(getStoredSession()?.user?.id).toBe('u3');
       // The server receives its own signed nonce as `state`, never the client state.
@@ -189,7 +203,7 @@ describe('authService', () => {
       sessionStorage.setItem(PENDING_SIGN_IN_KEY, JSON.stringify({ state: 'client-state', nonce: 'n', expiresAt: Date.now() + 60000 }));
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);
-      await expect(googleLoginUser('token', '', 'forged-state')).rejects.toMatchObject({ code: 'GOOGLE_STATE_MISMATCH' });
+      await expect(completeGoogleSignIn({ idToken: 'token', state: 'forged-state' })).rejects.toMatchObject({ code: 'GOOGLE_STATE_MISMATCH' });
       expect(fetchMock).not.toHaveBeenCalled();
       expect(getStoredSession()).toBeNull();
     });
@@ -197,7 +211,7 @@ describe('authService', () => {
     it('does not invent a session when Google sign-in is not configured', async () => {
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);
-      await expect(googleLoginUser('google_preview_token', '')).rejects.toMatchObject({ code: 'GOOGLE_NOT_CONFIGURED' });
+      await expect(startGoogleSignIn({ clientId: '' })).rejects.toMatchObject({ code: 'GOOGLE_NOT_CONFIGURED' });
       expect(fetchMock).not.toHaveBeenCalled();
       expect(getStoredSession()).toBeNull();
     });
@@ -205,7 +219,7 @@ describe('authService', () => {
     it('does not invent a session when the API is unreachable', async () => {
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
       await expect(loginUser({ email: 'a@b.co', password: 'ValidPassword123' })).rejects.toMatchObject({ code: 'NETWORK_ERROR', status: 0 });
-      await expect(registerUser({ email: 'a@b.co', password: 'ValidPassword123', displayName: 'Runner' }))
+      await expect(registerUser({ email: 'a@b.co', otp: '001234', password: 'ValidPassword123', displayName: 'Runner' }))
         .rejects.toMatchObject({ code: 'NETWORK_ERROR' });
       expect(getStoredSession()).toBeNull();
     });

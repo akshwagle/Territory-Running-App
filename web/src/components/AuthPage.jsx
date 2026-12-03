@@ -7,6 +7,7 @@ import {
   confirmPasswordReset,
   formatAuthErrorMessage,
   normalizeEmail,
+  REGISTRATION_CODE_PATTERN,
   requestPasswordReset,
   takeRedirectError,
   validateActionToken,
@@ -144,6 +145,8 @@ export default function AuthPage({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
+  const [codeEmail, setCodeEmail] = useState('');
+  const [otp, setOtp] = useState('');
   const [actionToken, setActionToken] = useState(readInitialActionToken);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -154,6 +157,7 @@ export default function AuthPage({
   const [localSuccess, setLocalSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [legalDoc, setLegalDoc] = useState(null);
+  const awaitingCode = mode === 'register' && Boolean(codeEmail && codeEmail === normalizeEmail(email));
 
   useEffect(() => {
     setMode(initialMode);
@@ -196,6 +200,22 @@ export default function AuthPage({
     setLocalError('');
     setLocalSuccess('');
     setPrivacyGazeActive(false);
+  };
+
+  const sendRegistrationCode = async (address) => {
+    setLocalError('');
+    setLocalSuccess('');
+    setIsSubmitting(true);
+    try {
+      const result = await auth.requestRegistrationCode(address);
+      setCodeEmail(address);
+      setOtp('');
+      setLocalSuccess(result?.message || 'Check your email for a six-digit code.');
+    } catch (err) {
+      setLocalError(formatAuthErrorMessage(err, 'Verification code could not be sent.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -283,14 +303,14 @@ export default function AuthPage({
 
     if (mode === 'register') {
       if (!validateDisplayName(displayName)) {
-        setLocalError('Full name must be between 2 and 60 characters.');
+        setLocalError('Full name must be between 3 and 24 characters.');
         return;
       }
       if (!validatePhone(phone)) {
         setLocalError('Please enter a valid phone number (at least 10 digits).');
         return;
       }
-      if (!validatePassword(password) || String(password).length < 10) {
+      if (!validatePassword(password)) {
         setLocalError('Password must be 10–128 characters (spaces are allowed — matches app policy).');
         return;
       }
@@ -299,10 +319,20 @@ export default function AuthPage({
         return;
       }
 
+      if (!awaitingCode) {
+        await sendRegistrationCode(normEmail);
+        return;
+      }
+      if (!REGISTRATION_CODE_PATTERN.test(otp)) {
+        setLocalError('Enter the six-digit verification code.');
+        return;
+      }
+
       setIsSubmitting(true);
       try {
         await auth.register({
           email: normEmail,
+          otp,
           password,
           displayName,
           phone,
@@ -336,8 +366,7 @@ export default function AuthPage({
     setLocalSuccess('');
     setIsSubmitting(true);
     try {
-      await auth.googleLogin(undefined, phone);
-      onSuccess?.();
+      await auth.googleLogin();
     } catch (err) {
       setLocalError(formatAuthErrorMessage(err, 'Google authentication could not be completed.'));
     } finally {
@@ -810,6 +839,25 @@ export default function AuthPage({
                 </>
               )}
 
+              {awaitingCode && (
+                <div className="form-group">
+                  <label htmlFor="registration-code" className="form-label">Verification code</label>
+                  <input
+                    id="registration-code"
+                    className="form-input font-mono"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(event) => setOtp(event.target.value)}
+                    disabled={isSubmitting}
+                  />
+                  <button type="button" className="btn-link-switch" disabled={isSubmitting}
+                    onClick={() => sendRegistrationCode(codeEmail)}>Send a new code</button>
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="btn-auth-submit font-heading"
@@ -820,7 +868,7 @@ export default function AuthPage({
                   : mode === 'login'
                     ? 'ENTER THE ARENA →'
                     : mode === 'register'
-                      ? 'CREATE MY ACCOUNT →'
+                      ? awaitingCode ? 'VERIFY AND CREATE ACCOUNT →' : 'CREATE MY ACCOUNT →'
                       : mode === 'forgot'
                         ? 'SEND RESET EMAIL →'
                         : mode === 'reset'

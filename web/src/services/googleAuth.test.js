@@ -112,4 +112,15 @@ describe('Google OAuth state', () => {
     expect(takeRedirectError()).toBeNull();
     expect(completeGoogleRedirect()).toBeNull(); // nothing left in the URL
   });
+
+  it.each([
+    ['access_denied', 'GOOGLE_CANCELLED'],
+    ['server_error', 'GOOGLE_AUTHORIZATION_FAILED'],
+  ])('reports the provider response %s and clears the pending attempt', async (providerError, code) => {
+    sessionStorage.setItem(PENDING_SIGN_IN_KEY, '{}');
+    expect(await completeGoogleRedirect(`#error=${providerError}`)).toBe(false);
+    expect(takeRedirectError()).toMatchObject({ code });
+    expect(window.location.hash).toBe('#auth');
+    expect(sessionStorage.getItem(PENDING_SIGN_IN_KEY)).toBeNull();
+  });
 });
