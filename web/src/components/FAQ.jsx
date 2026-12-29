@@ -4,7 +4,7 @@ const questions = [
   ['Is it free?', 'Yes. The current early Android build is free to download.'],
   ['Is it on the Play Store?', 'No. For now, the Android APK is available directly from this website. There is no iPhone version yet.'],
   ['Why does Android warn me?', 'Android treats installs outside the Play Store differently. Play Protect may warn about an unfamiliar app. Read the warning and decide whether you trust the source before continuing.'],
-  ['What permissions does it need?', 'INTERNET is the only Android platform permission for now. Location will be requested when run tracking arrives. The current build does not record runs or access your location.'],
+  ['What permissions does it need?', 'Internet, and location to record your runs, including in the background while a run is active. Physical activity, notifications and Health Connect are optional, and the app explains each one before asking.'],
 ];
 
 export default function FAQ() {

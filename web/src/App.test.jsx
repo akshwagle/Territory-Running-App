@@ -123,7 +123,7 @@ test('Android sticky download appears only after hero passes and stays hidden be
 test('install guide and native FAQ render without the removed in-development section and wire direct APK downloads', async () => {
   ready(); render(<App />);
   await screen.findByRole('heading', { name: 'Version 0.1.1' });
-  expect(screen.queryByText('In development')).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/in development|not available yet/i);
   expect(screen.queryByText(/Only the Android download is available today/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Explore the Platform' })).not.toBeInTheDocument();
   const heroDownload = screen.getAllByRole('link', { name: /Download APK/i })[0];
@@ -134,7 +134,7 @@ test('install guide and native FAQ render without the removed in-development sec
   expect(summary.tagName).toBe('SUMMARY');
   await userEvent.click(summary);
   expect(summary.parentElement).toHaveAttribute('open');
-  await waitFor(() => expect(screen.getByText(/INTERNET is the only Android platform permission/)).toBeVisible());
+  await waitFor(() => expect(screen.getByText(/location to record your runs/)).toBeVisible());
   expect(within(screen.getByRole('region', { name: /INSTALL THE/ })).getAllByRole('listitem')).toHaveLength(4);
 });
 

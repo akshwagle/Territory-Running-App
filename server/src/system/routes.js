@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { createSystemService } = require('./service');
+const { createSystemService, APK_FILE_PATTERN } = require('./service');
 const { asyncHandler } = require('../http/async-handler');
 const { HTTP_STATUS } = require('../http/status');
 const { ERROR_CODES, ERROR_MESSAGES, sendError } = require('../http/errors');
@@ -14,10 +14,10 @@ const PROBE_PATHS = Object.freeze(['/api/live', '/api/ready']);
 /**
  * Operational routes: liveness/readiness probes, health, latest release and
  * the static APK download. These are functional endpoints, not resources.
- * @param {{prisma:object,downloadDir:string,isShuttingDown:()=>boolean}} deps Prisma, APK folder and shutdown flag.
+ * @param {{prisma:object,downloadDir:string,apkBaseUrl:string|null,isShuttingDown:()=>boolean}} deps Prisma, APK folder, remote APK location and shutdown flag.
  * @returns {import('express').Router} Router mounted at the application root.
  */
-function createSystemRouter({ prisma, downloadDir, isShuttingDown }) {
+function createSystemRouter({ prisma, downloadDir, apkBaseUrl, isShuttingDown }) {
   const router = express.Router();
   const service = createSystemService({ prisma, downloadDir });
 
@@ -44,8 +44,10 @@ function createSystemRouter({ prisma, downloadDir, isShuttingDown }) {
   }));
 
   // Static file serving: only real .apk files directly inside storage/apk.
+  // Hosts without a persistent disk redirect missing files to APK_DOWNLOAD_BASE_URL.
   const serveApk = asyncHandler(async (req, res, next) => {
     const found = await service.resolveDownload(req.params.file);
+    if (!found && apkBaseUrl && APK_FILE_PATTERN.test(req.params.file)) return res.redirect(`${apkBaseUrl}/${req.params.file}`);
     if (!found) return sendError(res, HTTP_STATUS.NOT_FOUND, ERROR_CODES.NOT_FOUND, ERROR_MESSAGES.NOT_FOUND);
     res.type(APK_CONTENT_TYPE);
     res.attachment(req.params.file);

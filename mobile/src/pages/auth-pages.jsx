@@ -91,14 +91,77 @@ export function WelcomePage({ notice = '' }) {
   </section>;
 }
 
+/* Two-step signup:
+   Step 1 — collect displayName + email + password, send OTP request.
+   Step 2 — show OTP input; on success the account is created and the user is signed in. */
 export function SignupPage() {
   const { auth } = useAuth(), navigate = useNavigate();
+  // pending holds the credentials gathered in step 1 so step 2 can submit all fields together.
+  const [pending, setPending] = useState(null); // { displayName, email, password }
+  const [otpError, setOtpError] = useState('');
+  const [otp, setOtp] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Step 1: request OTP
+  async function handleRequestOtp(body) {
+    await auth.requestSignupOtp({ email: body.email });
+    setPending(body); // move to step 2
+  }
+
+  // Step 2: verify OTP and create account
+  async function handleVerifyOtp(e) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setOtpError('');
+    try {
+      await auth.verifySignupOtp({ ...pending, otp });
+      navigate('/home', { replace: true });
+    } catch (err) {
+      setOtpError(friendlyMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Resend: go back to step 1 form pre-filled, or just re-request with same email
+  async function handleResend() {
+    if (busy) return;
+    setBusy(true); setOtpError('');
+    try {
+      await auth.requestSignupOtp({ email: pending.email });
+      setOtpError('A new code has been sent to your email.');
+    } catch (err) {
+      setOtpError(friendlyMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (pending) {
+    return <section className="auth-screen">
+      <h1>Check your email</h1>
+      <p className="auth-lead">We sent a 6-digit code to <strong>{pending.email}</strong>. Enter it below to finish creating your account.</p>
+      <form onSubmit={handleVerifyOtp} className="auth-form">
+        <label className="field-label" htmlFor="otp">Verification code</label>
+        <input id="otp" className="field-input" type="text" inputMode="numeric" pattern="\d{6}" maxLength={6}
+          autoComplete="one-time-code" autoFocus placeholder="000000"
+          value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        <Notice error>{otpError}</Notice>
+        <button className="ui-button ui-button--primary" type="submit" disabled={busy || otp.length !== 6}>
+          {busy ? 'Verifying…' : 'Verify and create account'}
+        </button>
+      </form>
+      <button className="ui-button ui-button--ghost" type="button" disabled={busy} onClick={handleResend}>Resend code</button>
+      <button className="ui-button ui-button--ghost" type="button" onClick={() => { setPending(null); setOtp(''); setOtpError(''); }}>Use a different email</button>
+    </section>;
+  }
+
   return <section className="auth-screen"><h1>Create an account</h1>
     <p className="auth-lead">Every street you run can become your territory. It takes under a minute.</p>
     <GoogleButton /><div className="auth-or"><span>or use email</span></div>
     <AuthForm kind="signup" fields={[{ name: 'displayName', label: 'Display name', autoComplete: 'nickname' }, emailField,
       { ...passwordField, autoComplete: 'new-password', help: 'Use 10–128 characters. Spaces are allowed.' }]}
-      submitLabel="Create account" busyLabel="Creating account…" onSubmit={auth.signup} onSuccess={() => navigate('/home', { replace: true })} />
+      submitLabel="Send verification code" busyLabel="Sending code…" onSubmit={handleRequestOtp} />
     <p className="auth-switch">Already have an account? <Link className="text-link" to="/login">Log in</Link></p>
   </section>;
 }
@@ -117,7 +180,7 @@ export function LoginPage() {
 export function ForgotPage() {
   const { auth } = useAuth();
   return <section className="auth-screen"><h1>Reset your password</h1>
-    <p className="auth-lead">Enter your email. If an account exists, we’ll send a link that lasts 30 minutes.</p>
+    <p className="auth-lead">Enter your email. If an account exists, we'll send a link that lasts 30 minutes.</p>
     <AuthForm kind="forgot" fields={[emailField]} submitLabel="Send reset link" busyLabel="Requesting link…"
       onSubmit={body => auth.api.request('/api/auth/password/forgot', { auth: false, method: 'POST', body })} />
     <Link className="text-link" to="/login">Back to login</Link>
@@ -158,7 +221,7 @@ export function VerifyPage({ link, clearLink }) {
     {!verified && hasToken && <Button disabled={busy} onClick={() => act(true)}>{busy ? 'Confirming…' : 'Confirm email'}</Button>}
     {!verified && !hasToken && link?.error && <Notice error>{link.error}</Notice>}
     {!verified && state.user && <><Button variant="secondary" disabled={busy} onClick={() => act(false)}>{busy && !hasToken ? 'Requesting email…' : 'Resend verification email'}</Button>
-      <Button variant="ghost" disabled={busy} onClick={async () => { setError(''); try { await auth.loadMe(); } catch (failure) { setError(friendlyMessage(failure)); } }}>I’ve verified it, check again</Button></>}
+      <Button variant="ghost" disabled={busy} onClick={async () => { setError(''); try { await auth.loadMe(); } catch (failure) { setError(friendlyMessage(failure)); } }}>I've verified it, check again</Button></>}
     {!verified && !state.user && !hasToken && <Link className="ui-button ui-button--secondary" to="/login">Log in to request a new email</Link>}
     <Notice>{message}</Notice><Notice error>{error}</Notice>
     <p className="small">Opening a link never signs you in.</p><Link className="text-link" to={state.user ? '/home' : '/login'}>Return to {state.user ? 'home' : 'login'}</Link>

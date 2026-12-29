@@ -121,7 +121,35 @@ paths:
     get:
       tags:
         - "System"
-      summary: "Download a registered APK (attachment)."
+      summary: "Download a registered APK (attachment), or a redirect to APK_DOWNLOAD_BASE_URL."
+      parameters:
+        -
+          name: "file"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "APK bytes"
+        "404":
+          description: "404 NOT_FOUND"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: "Error envelope"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  "/api/download/{file}":
+    get:
+      tags:
+        - "System"
+      summary: "Alias of /downloads/{file}."
       parameters:
         -
           name: "file"
@@ -185,6 +213,108 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "429 RATE_LIMITED"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: "Error envelope"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  "/api/auth/register/request-otp":
+    post:
+      tags:
+        - "Auth"
+      summary: "Email a 6-digit sign-up code, valid for 10 minutes."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              properties:
+                email:
+                  type: "string"
+              required:
+                - "email"
+              additionalProperties: false
+      responses:
+        "202":
+          description: "{ message }"
+        "409":
+          description: "409 REGISTRATION_CONFLICT"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "429 RATE_LIMITED"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: "Error envelope"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  "/api/auth/register/verify-otp":
+    post:
+      tags:
+        - "Auth"
+      summary: "Check the code, create a verified account and sign in."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              properties:
+                email:
+                  type: "string"
+                otp:
+                  type: "string"
+                  minLength: 6
+                  maxLength: 6
+                  pattern: "^\\d{6}$"
+                password:
+                  type: "string"
+                displayName:
+                  type: "string"
+              required:
+                - "email"
+                - "otp"
+                - "password"
+                - "displayName"
+              additionalProperties: false
+      responses:
+        "201":
+          description: "{ accessToken, refreshToken, expiresIn, user }"
+        "401":
+          description: "401 OTP_INVALID"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "409 REGISTRATION_CONFLICT"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: "410 OTP_EXPIRED"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "429 OTP_ATTEMPTS_EXCEEDED"
           content:
             "application/json":
               schema:

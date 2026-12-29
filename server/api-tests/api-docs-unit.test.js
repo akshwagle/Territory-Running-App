@@ -51,7 +51,7 @@ test('DOCS-02 every documented route is mounted (never answered by the 404 handl
   const prisma = new Proxy({}, { get: (_target, key) => (key === 'then' ? undefined : new Proxy(unreachable, { get: () => unreachable })) });
   const app = createApp({ prisma, config: { ...config, rateLimitMax: 100000 }, logger: () => {} });
   for (const route of ROUTES) {
-    if (route.path.startsWith('/downloads/')) continue; // a missing file is a deliberate 404
+    if (/^\/(downloads|api\/download)\//.test(route.path)) continue; // a missing file is a deliberate 404
     const url = route.path.replace(/\{\w+\}/g, SAMPLE_ID);
     const response = await request(app)[route.method.toLowerCase()](url).send(route.method === 'GET' ? undefined : {});
     const hitNotFoundHandler = response.status === 404 && response.body?.error?.message === 'The requested resource was not found.';

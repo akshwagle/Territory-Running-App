@@ -6,7 +6,7 @@ const installSteps = [
   ['Download', 'Save the APK from this page to your Android phone.'],
   ['Allow this source', 'If Android asks, allow installs from the browser or file manager you used. You can turn this off afterwards.'],
   ['Install', 'Open the downloaded file and follow Android’s install prompts.'],
-  ['Open', 'Launch Territory Run. The current build shows connection status; run tracking is not available yet.'],
+  ['Open', 'Launch Territory Run, sign in and allow location when asked. Then start your first run.'],
 ];
 
 export default function InstallGuide({ control, sectionRef }) {

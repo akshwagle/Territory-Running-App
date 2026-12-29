@@ -109,6 +109,53 @@ test('downloads reject traversal, encoded forms, malformed encodings, non-APK fi
   standardError(await request(app).get('/downloads/escape.apk'), 404, 'NOT_FOUND');
 });
 
+test('a missing APK redirects to APK_DOWNLOAD_BASE_URL only for safe APK names', async () => {
+  const base = 'https://example.com/releases/latest/download';
+  const remote = createApp({ prisma, config: { ...config, apkBaseUrl: base }, downloadDir: directory, logger: () => {} });
+  const response = await request(remote).get('/downloads/missing.apk');
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, `${base}/missing.apk`);
+  assert.equal((await request(remote).get('/downloads/fixture.apk')).status, 200);
+  for (const url of ['/downloads/file.txt', '/downloads/%2e%2e%2fpackage.json', '/downloads/..%5cpackage.json', '/downloads/%2f%2fevil.com%2fa.apk']) {
+    standardError(await request(remote).get(url), 404, 'NOT_FOUND');
+  }
+});
+
+test('APK_DOWNLOAD_BASE_URL is optional and must be a plain HTTPS URL', () => {
+  const env = { ...testEnv, CORS_ORIGINS: 'https://localhost' };
+  assert.equal(readConfig({ ...env, APK_DOWNLOAD_BASE_URL: '' }).apkBaseUrl, null);
+  assert.equal(readConfig({ ...env, APK_DOWNLOAD_BASE_URL: 'https://example.com/apk/' }).apkBaseUrl, 'https://example.com/apk');
+  for (const value of ['http://example.com', 'nope', 'https://u:p@example.com', 'https://example.com/?a=1']) {
+    assert.throws(() => readConfig({ ...env, APK_DOWNLOAD_BASE_URL: value }), /APK_DOWNLOAD_BASE_URL/);
+  }
+});
+
+test('email-code sign-up creates a verified account, and wrong, reused or guessed codes fail', async () => {
+  const mails = [];
+  const client = createApp({ prisma, config, downloadDir: directory, logger: () => {}, mailer: { send: async (mail) => mails.push(mail) } });
+  const post = (step, body) => request(client).post(`/api/auth/register/${step}`).send(body);
+  const email = 'otp-signup@example.com';
+  const account = { email, password: 'correct horse battery 42', displayName: 'Otp Runner' };
+  const wrongFor = (code) => String((Number(code) + 1) % 1000000).padStart(6, '0');
+
+  assert.equal((await post('request-otp', { email })).status, 202);
+  const otp = mails.at(-1).text.match(/^\d{6}$/m)[0];
+  standardError(await post('verify-otp', { ...account, otp: wrongFor(otp) }), 401, 'OTP_INVALID');
+  const created = await post('verify-otp', { ...account, otp });
+  assert.equal(created.status, 201);
+  assert.ok(created.body.accessToken && created.body.refreshToken);
+  assert.ok((await prisma.user.findUnique({ where: { email } })).verifiedAt);
+  standardError(await post('verify-otp', { ...account, otp }), 410, 'OTP_EXPIRED');
+  standardError(await post('request-otp', { email }), 409, 'REGISTRATION_CONFLICT');
+
+  const guessed = { ...account, email: 'otp-guess@example.com' };
+  await post('request-otp', { email: guessed.email });
+  const code = mails.at(-1).text.match(/^\d{6}$/m)[0];
+  for (let i = 0; i < 5; i += 1) standardError(await post('verify-otp', { ...guessed, otp: wrongFor(code) }), 401, 'OTP_INVALID');
+  standardError(await post('verify-otp', { ...guessed, otp: code }), 429, 'OTP_ATTEMPTS_EXCEEDED');
+  await prisma.user.delete({ where: { email } });
+});
+
 test('CORS permits all configured web/Capacitor origins and rejects an unlisted origin', async () => {
   for (const origin of config.origins) {
     const response = await request(app).get('/api/health').set('Origin', origin);

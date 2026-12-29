@@ -15,7 +15,8 @@ function fakeAuth(state = { status: 'signedOut', user: null, message: '' }) {
   return {
     getSnapshot: () => current, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     emit(next) { current = next; for (const listener of listeners) listener(); },
-    start: vi.fn(async () => {}), loadMe: vi.fn(async () => {}), signup: vi.fn(async () => {}), login: vi.fn(async () => {}),
+    start: vi.fn(async () => {}), loadMe: vi.fn(async () => {}), login: vi.fn(async () => {}),
+    requestSignupOtp: vi.fn(async () => {}), verifySignupOtp: vi.fn(async () => {}),
     googleSignIn: vi.fn(async () => {}), linkGoogle: vi.fn(async () => ({ identities: [] })),
     resetPassword: vi.fn(async () => ({ message: 'Password updated.' })), confirmEmail: vi.fn(async () => ({ message: 'Email verified.' })),
     pendingCount: vi.fn(async () => 0), signOut: vi.fn(async () => {}),
@@ -37,10 +38,11 @@ it('welcome and signed-in home/settings show honest routes and account state', (
   first.auth.emit({ status: 'signedOut', user: null, message: '' });
 });
 
-it.each([['signup', SignupPage, 'Create account', 'Creating account…'], ['login', LoginPage, 'Log in', 'Signing in…']])('%s form validates, has autofill/show controls, and handles loading/success', async (kind, Page, label, pendingLabel) => {
-  const auth = fakeAuth(), task = deferred(); auth[kind].mockReturnValue(task.promise);
+it.each([['signup', SignupPage, 'Send verification code', 'Sending code…'], ['login', LoginPage, 'Log in', 'Signing in…']])('%s form validates, has autofill/show controls, and handles loading/success', async (kind, Page, label, pendingLabel) => {
+  const auth = fakeAuth(), task = deferred(), submit = kind === 'signup' ? auth.requestSignupOtp : auth.login;
+  submit.mockReturnValue(task.promise);
   const { user } = view(<Page />, auth);
-  await user.click(screen.getByRole('button', { name: label })); expect(auth[kind]).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: label })); expect(submit).not.toHaveBeenCalled();
   if (kind === 'signup') await fill(user, 'Display name', 'Trail Runner');
   await fill(user, 'Email', 'Runner+tag@Example.test'); await fill(user, 'Password', 'MapleMountain!2026');
   expect(screen.getByLabelText('Email', { exact: true })).toHaveAttribute('autocorrect', 'off');
@@ -48,12 +50,24 @@ it.each([['signup', SignupPage, 'Create account', 'Creating account…'], ['logi
   expect(screen.getByLabelText('Password', { exact: true })).toHaveAttribute('autocomplete', kind === 'signup' ? 'new-password' : 'current-password');
   await user.click(screen.getByRole('button', { name: 'Show password' })); expect(screen.getByLabelText('Password', { exact: true })).toHaveAttribute('type', 'text');
   await user.click(screen.getByRole('button', { name: label })); expect(screen.getByRole('button', { name: pendingLabel })).toBeDisabled();
-  expect(auth[kind]).toHaveBeenCalledWith(expect.objectContaining({ email: 'runner+tag@example.test', password: 'MapleMountain!2026' }));
-  await act(async () => task.resolve()); expect(await screen.findByText('Done.')).toBeVisible();
+  await act(async () => task.resolve());
+  if (kind === 'signup') {
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ email: 'runner+tag@example.test' });
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeVisible();
+    expect(auth.verifySignupOtp).not.toHaveBeenCalled();
+    await fill(user, 'Verification code', '001234');
+    await user.click(screen.getByRole('button', { name: 'Verify and create account' }));
+    expect(auth.verifySignupOtp).toHaveBeenCalledExactlyOnceWith({ email: 'runner+tag@example.test',
+      displayName: 'Trail Runner', password: 'MapleMountain!2026', otp: '001234' });
+  } else {
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ email: 'runner+tag@example.test', password: 'MapleMountain!2026' });
+    expect(await screen.findByText('Done.')).toBeVisible();
+  }
 });
 
-it.each([['signup', SignupPage, 'Create account'], ['login', LoginPage, 'Log in']])('%s shows server errors without losing the entered email', async (kind, Page, label) => {
-  const auth = fakeAuth(); auth[kind].mockRejectedValue(new ApiError('AUTH_FAILED', 'Please check your details.', 401));
+it.each([['signup', SignupPage, 'Send verification code'], ['login', LoginPage, 'Log in']])('%s shows server errors without losing the entered email', async (kind, Page, label) => {
+  const auth = fakeAuth(), submit = kind === 'signup' ? auth.requestSignupOtp : auth.login;
+  submit.mockRejectedValue(new ApiError('AUTH_FAILED', 'Please check your details.', 401));
   const { user } = view(<Page />, auth);
   if (kind === 'signup') await fill(user, 'Display name', 'Trail Runner');
   await fill(user, 'Email', 'runner@example.test'); await fill(user, 'Password', 'MapleMountain!2026');
@@ -61,13 +75,21 @@ it.each([['signup', SignupPage, 'Create account'], ['login', LoginPage, 'Log in'
   expect(screen.getByLabelText('Email', { exact: true })).toHaveValue('runner@example.test');
 });
 
-it.each([['signup', SignupPage, 'Create account'], ['login', LoginPage, 'Log in']])('%s submits native autofill values even when no React change event fires', async (kind, Page, label) => {
+it.each([['signup', SignupPage, 'Send verification code'], ['login', LoginPage, 'Log in']])('%s submits native autofill values even when no React change event fires', async (kind, Page, label) => {
   const auth = fakeAuth(), { user } = view(<Page />, auth);
   if (kind === 'signup') screen.getByLabelText('Display name', { exact: true }).value = 'Autofill Runner';
   screen.getByLabelText('Email', { exact: true }).value = 'autofill+alias@example.test';
   screen.getByLabelText('Password', { exact: true }).value = 'Autofill!Mountain2026';
   await user.click(screen.getByRole('button', { name: label }));
-  expect(auth[kind]).toHaveBeenCalledWith(expect.objectContaining({ email: 'autofill+alias@example.test', password: 'Autofill!Mountain2026' }));
+  const fields = { email: 'autofill+alias@example.test', password: 'Autofill!Mountain2026' };
+  if (kind === 'signup') {
+    expect(auth.requestSignupOtp).toHaveBeenCalledExactlyOnceWith({ email: fields.email });
+    await fill(user, 'Verification code', '001234');
+    await user.click(screen.getByRole('button', { name: 'Verify and create account' }));
+    expect(auth.verifySignupOtp).toHaveBeenCalledExactlyOnceWith({ ...fields, displayName: 'Autofill Runner', otp: '001234' });
+  } else {
+    expect(auth.login).toHaveBeenCalledExactlyOnceWith(fields);
+  }
 });
 
 it('forgot-password handles offline, loading and generic success without account enumeration', async () => {
