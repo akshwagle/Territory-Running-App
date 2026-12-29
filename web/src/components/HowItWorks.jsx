@@ -112,7 +112,7 @@ export default function HowItWorks() {
             })}
           </div>
 
-          <p>Run tracking and territory claiming are in development.</p>
+          <p>Record runs and claim territory in the Android app.</p>
           <p className="hex-size">Each hex represents an area about 50 m across.</p>
 
           <div
