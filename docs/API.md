@@ -46,7 +46,8 @@ Health probes, app releases and APK downloads.
 | `GET` | `/api/ready`<br>Readiness probe (database reachable, not shutting down). | `none` | — | 200 | `{ status }` | 503 { status: "not_ready" } |
 | `GET` | `/api/health`<br>Legacy health check with database status. | `none` | — | 200 | `{ status, db, time }` | 503 degraded body |
 | `GET` | `/api/releases/latest`<br>Newest active Android release. | `none` | — | 200 | `{ versionCode, versionName, apkUrl, sha256, changelog, publishedAt }` | 404 NO_RELEASE |
-| `GET` | `/downloads/{file}`<br>Download a registered APK (attachment). | `none` | — | 200 | `APK bytes` | 404 NOT_FOUND |
+| `GET` | `/downloads/{file}`<br>Download a registered APK (attachment), or a redirect to APK_DOWNLOAD_BASE_URL. | `none` | — | 200 | `APK bytes` | 404 NOT_FOUND |
+| `GET` | `/api/download/{file}`<br>Alias of /downloads/{file}. | `none` | — | 200 | `APK bytes` | 404 NOT_FOUND |
 
 ## Auth
 
@@ -55,6 +56,8 @@ Registration, sign-in, token refresh, sessions, email verification and passwords
 | Method | Path | Access | Input | Success | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `POST` | `/api/auth/register`<br>Create a password account and sign in. | `none` | body: `email`, `password`, `displayName` | 201 | `{ accessToken, refreshToken, expiresIn, user }` | 400 INVALID_INPUT, 401 AUTH_FAILED, 429 RATE_LIMITED |
+| `POST` | `/api/auth/register/request-otp`<br>Email a 6-digit sign-up code, valid for 10 minutes. | `none` | body: `email` | 202 | `{ message }` | 409 REGISTRATION_CONFLICT, 429 RATE_LIMITED |
+| `POST` | `/api/auth/register/verify-otp`<br>Check the code, create a verified account and sign in. | `none` | body: `email`, `otp`, `password`, `displayName` | 201 | `{ accessToken, refreshToken, expiresIn, user }` | 401 OTP_INVALID, 409 REGISTRATION_CONFLICT, 410 OTP_EXPIRED, 429 OTP_ATTEMPTS_EXCEEDED |
 | `POST` | `/api/auth/login`<br>Sign in with email and password (functional endpoint). | `none` | body: `email`, `password` | 200 | `{ accessToken, refreshToken, expiresIn, user }` | 401 AUTH_FAILED, 403 ACCOUNT_SUSPENDED, 429 RATE_LIMITED |
 | `POST` | `/api/auth/refresh`<br>Rotate a refresh token (functional endpoint). | `none` | body: `refreshToken` | 200 | `{ accessToken, refreshToken, expiresIn, user }` | 401 INVALID_REFRESH_TOKEN, 401 REFRESH_REUSED, 401 REFRESH_RETRY_EXHAUSTED |
 | `POST` | `/api/auth/logout`<br>Revoke the refresh-token family. Idempotent. | `none` | body: `refreshToken` | 204 | `—` | — |

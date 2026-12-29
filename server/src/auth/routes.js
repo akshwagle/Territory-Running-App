@@ -30,7 +30,7 @@ const VERIFY_REQUESTED_MESSAGE = 'If verification is needed, an email will arriv
 const RESET_REQUESTED_MESSAGE = 'If an account exists, a password reset email will arrive shortly.';
 /** Rate-limit budget names. Login and cookie login share one budget per account. */
 const LIMIT_LABELS = Object.freeze({
-  REGISTER_OTP_REQUEST: 'register-otp-request', REGISTER_OTP_VERIFY: 'register-otp-verify',
+  REGISTER: 'register', REGISTER_OTP_REQUEST: 'register-otp-request', REGISTER_OTP_VERIFY: 'register-otp-verify',
   LOGIN: 'login', REFRESH: 'refresh', LOGOUT: 'logout', GOOGLE: 'google', GOOGLE_LINK: 'google-link',
   SESSION_REVOKE: 'session-revoke', VERIFY_REQUEST: 'verify-request', VERIFY_CONFIRM: 'verify-confirm',
   PASSWORD_FORGOT: 'password-forgot', PASSWORD_RESET: 'password-reset', PASSWORD_CHANGE: 'password-change',
@@ -153,6 +153,8 @@ function createAuthRouter({ prisma, config, logger, clock, mailer = createMailer
     handle(registerOtp.verifyOtp, HTTP_STATUS.CREATED));
 
   // --- Bearer (JWT) path ---------------------------------------------------
+  // Single-step sign-up for app builds older than the email code. Accounts start unverified.
+  router.post('/register', body(schemas.registerBody), limit(LIMIT_LABELS.REGISTER, config.authRateLimitMax), handle(service.register, HTTP_STATUS.CREATED));
   router.post('/login', body(schemas.loginBody), loginLimit, handle(service.login));
   router.post('/refresh', body(schemas.refreshBody), refreshLimit, handle(({ refreshToken }, actor) => service.refresh(refreshToken, actor)));
   router.post('/logout', body(schemas.refreshBody), logoutLimit, asyncHandler(async (req, res) => {

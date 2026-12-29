@@ -130,6 +130,32 @@ test('APK_DOWNLOAD_BASE_URL is optional and must be a plain HTTPS URL', () => {
   }
 });
 
+test('email-code sign-up creates a verified account, and wrong, reused or guessed codes fail', async () => {
+  const mails = [];
+  const client = createApp({ prisma, config, downloadDir: directory, logger: () => {}, mailer: { send: async (mail) => mails.push(mail) } });
+  const post = (step, body) => request(client).post(`/api/auth/register/${step}`).send(body);
+  const email = 'otp-signup@example.com';
+  const account = { email, password: 'correct horse battery 42', displayName: 'Otp Runner' };
+  const wrongFor = (code) => String((Number(code) + 1) % 1000000).padStart(6, '0');
+
+  assert.equal((await post('request-otp', { email })).status, 202);
+  const otp = mails.at(-1).text.match(/^\d{6}$/m)[0];
+  standardError(await post('verify-otp', { ...account, otp: wrongFor(otp) }), 401, 'OTP_INVALID');
+  const created = await post('verify-otp', { ...account, otp });
+  assert.equal(created.status, 201);
+  assert.ok(created.body.accessToken && created.body.refreshToken);
+  assert.ok((await prisma.user.findUnique({ where: { email } })).verifiedAt);
+  standardError(await post('verify-otp', { ...account, otp }), 410, 'OTP_EXPIRED');
+  standardError(await post('request-otp', { email }), 409, 'REGISTRATION_CONFLICT');
+
+  const guessed = { ...account, email: 'otp-guess@example.com' };
+  await post('request-otp', { email: guessed.email });
+  const code = mails.at(-1).text.match(/^\d{6}$/m)[0];
+  for (let i = 0; i < 5; i += 1) standardError(await post('verify-otp', { ...guessed, otp: wrongFor(code) }), 401, 'OTP_INVALID');
+  standardError(await post('verify-otp', { ...guessed, otp: code }), 429, 'OTP_ATTEMPTS_EXCEEDED');
+  await prisma.user.delete({ where: { email } });
+});
+
 test('CORS permits all configured web/Capacitor origins and rejects an unlisted origin', async () => {
   for (const origin of config.origins) {
     const response = await request(app).get('/api/health').set('Origin', origin);
