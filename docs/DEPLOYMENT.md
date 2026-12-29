@@ -49,6 +49,7 @@ Optional variables and safe defaults (all validated at startup):
 | `SHUTDOWN_TIMEOUT_MS` | `10000` | grace period on SIGTERM (1000-120000) |
 | `REQUIRE_VERIFIED_EMAIL_FOR_RUNS` | `true` in production | `true` or `false` |
 | `LOCATION_CONSENT_VERSION`, `TERMS_VERSION`, `PRIVACY_POLICY_VERSION` | dated defaults | bump when the legal text changes |
+| `APK_DOWNLOAD_BASE_URL` | unset | HTTPS folder to redirect APK downloads to when the file is not on disk |
 | `SMTP_PORT` | `587` | STARTTLS; `465` uses implicit TLS |
 | `ALLOW_LOOPBACK_HOST` | unset | `true` to bind 127.0.0.1 behind a local proxy |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | none | seed script only, not read by the running API |
@@ -56,6 +57,16 @@ Optional variables and safe defaults (all validated at startup):
 
 The server refuses to start on weak or missing secrets, `http:` CORS origins, loopback `HOST`, or
 non-SMTP mail in production. Startup errors name the variable, never its value.
+
+### Render (free plan)
+`render.yaml` in the repository root defines the service. In Render choose **New > Blueprint**, pick this
+repository and fill in the values it asks for: `DATABASE_URL`, `DIRECT_URL`, `SMTP_HOST`, `SMTP_USER`,
+`SMTP_PASSWORD`, `SMTP_FROM`. Render generates the token secrets, so everyone signs in again after moving hosts.
+- Migrations run in the build step.
+- The free plan blocks SMTP ports 25, 465 and 587. Use a mail provider that accepts STARTTLS on port 2525.
+- The free plan has no persistent disk. Upload each APK to the latest GitHub release under the exact name
+  `territory-run-<version>.apk`; `/downloads/<name>` redirects there through `APK_DOWNLOAD_BASE_URL`.
+- The service sleeps after 15 idle minutes; the first request then takes about a minute.
 
 Probes: `GET /api/live` (process up), `GET /api/ready` (database reachable, 503 while shutting
 down), `GET /api/health` (legacy, database status). Point the platform health check at `/api/ready`.

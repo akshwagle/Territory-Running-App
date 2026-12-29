@@ -75,7 +75,7 @@ function createApp({ prisma, config, exportDir, downloadDir = DEFAULT_DOWNLOAD_D
   const mailJobs = createMailJobs(log);
   const delivery = mailer || createMailer(config);
   app.locals.authJobs = mailJobs;
-  app.use(createSystemRouter({ prisma, downloadDir, isShuttingDown: () => shuttingDown }));
+  app.use(createSystemRouter({ prisma, downloadDir, apkBaseUrl: config.apkBaseUrl, isShuttingDown: () => shuttingDown }));
   app.use('/api/auth', createAuthRouter({ prisma, config, logger: log, clock, mailer: delivery, verifyGoogle, mailJobs }));
   const profiles = createProfileRouter({ prisma, config, clock, verifyGoogle, logger: log, exportDir, mailer: delivery });
   app.locals.profileJobs = profiles.jobs;

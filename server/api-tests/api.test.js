@@ -109,6 +109,27 @@ test('downloads reject traversal, encoded forms, malformed encodings, non-APK fi
   standardError(await request(app).get('/downloads/escape.apk'), 404, 'NOT_FOUND');
 });
 
+test('a missing APK redirects to APK_DOWNLOAD_BASE_URL only for safe APK names', async () => {
+  const base = 'https://example.com/releases/latest/download';
+  const remote = createApp({ prisma, config: { ...config, apkBaseUrl: base }, downloadDir: directory, logger: () => {} });
+  const response = await request(remote).get('/downloads/missing.apk');
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, `${base}/missing.apk`);
+  assert.equal((await request(remote).get('/downloads/fixture.apk')).status, 200);
+  for (const url of ['/downloads/file.txt', '/downloads/%2e%2e%2fpackage.json', '/downloads/..%5cpackage.json', '/downloads/%2f%2fevil.com%2fa.apk']) {
+    standardError(await request(remote).get(url), 404, 'NOT_FOUND');
+  }
+});
+
+test('APK_DOWNLOAD_BASE_URL is optional and must be a plain HTTPS URL', () => {
+  const env = { ...testEnv, CORS_ORIGINS: 'https://localhost' };
+  assert.equal(readConfig({ ...env, APK_DOWNLOAD_BASE_URL: '' }).apkBaseUrl, null);
+  assert.equal(readConfig({ ...env, APK_DOWNLOAD_BASE_URL: 'https://example.com/apk/' }).apkBaseUrl, 'https://example.com/apk');
+  for (const value of ['http://example.com', 'nope', 'https://u:p@example.com', 'https://example.com/?a=1']) {
+    assert.throws(() => readConfig({ ...env, APK_DOWNLOAD_BASE_URL: value }), /APK_DOWNLOAD_BASE_URL/);
+  }
+});
+
 test('CORS permits all configured web/Capacitor origins and rejects an unlisted origin', async () => {
   for (const origin of config.origins) {
     const response = await request(app).get('/api/health').set('Origin', origin);

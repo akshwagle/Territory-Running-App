@@ -157,6 +157,21 @@ function readSmtp(env) {
 }
 
 /**
+ * Reads APK_DOWNLOAD_BASE_URL: where APKs live when the host has no persistent disk (for example GitHub Releases).
+ * @param {NodeJS.ProcessEnv} env Environment.
+ * @returns {string|null} HTTPS base URL without a trailing slash, or null when unset. Throws on anything else.
+ */
+function readApkBaseUrl(env) {
+  if (!env.APK_DOWNLOAD_BASE_URL) return null;
+  let url;
+  try { url = new URL(env.APK_DOWNLOAD_BASE_URL); } catch { throw new Error('APK_DOWNLOAD_BASE_URL must be an HTTPS URL.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('APK_DOWNLOAD_BASE_URL must be an HTTPS URL without credentials, query or fragment.');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
+/**
  * Reads and validates the whole configuration from the environment.
  * Fails fast at startup with a message naming the variable, never its value.
  * @param {NodeJS.ProcessEnv} [env=process.env] Environment.
@@ -210,6 +225,7 @@ function readConfig(env = process.env) {
     ...tunables,
     consentVersions,
     fcm: readFcm(env),
+    apkBaseUrl: readApkBaseUrl(env),
     host,
     trustProxy: Number(trustProxyRaw),
     origins,
